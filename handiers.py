@@ -7,9 +7,10 @@ from aiogram.filters import CommandStart, Command
 
 routter = Router()
 def download_audio(url):
+    file_name = "%(artist)s - %(title)s.%(ext)s"
     ydl_opts = {
         'format': 'bestaudio/best',
-        'outtmpl': 'audio.%(ext)s',
+        'outtmpl': file_name,
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
             'preferredcodec': 'mp3',
@@ -22,11 +23,10 @@ def download_audio(url):
         }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info)
+        filename = ydl.prepare_filename(info).rsplit('.', 1)[0] + '.mp3'
 
-        audio_file = filename.rsplit('.', 1)[0] + '.mp3'
     return {
-            "file": 'audio.mp3',
+            "file": filename,
             "title": info.get('title', 'Unknown Title'),
             "artist": info.get('artist', 'Unknown Artist')
             }
@@ -42,26 +42,31 @@ async def help_command(message: Message):
 @routter.message()
 async def handle_message(message: Message):
     url = message.text.strip()    
+
     if not ("youtube.com" in url or "youtu.be" in url or "soundcloud.com" in url):
-        await message.answer("Пожалуйста, отправьте действительную ссылку на YouTube или SoundCloud видео.")
+        await message.answer("Будь ласка, відправте силку на YouTube або SoundCloud.")
         return
 
     msg = await message.answer("Скачування...")
-    
+
     try:
-        audio_file = download_audio(url)
-        
-        audio = FSInputFile(audio_file["file"])    
-    
+        audio_file = await asyncio.to_thread(download_audio, url)
+
+        if not os.path.exists(audio_file["file"]):
+            await msg.edit_text("Файл не знайдено 😢")
+            return
+
+        audio = FSInputFile(audio_file["file"])
+
         await message.answer_audio(
             audio=audio,
             title=audio_file["title"],
-            performer=audio_file["artist"],)
+            performer=audio_file["artist"],
+        )
 
         os.remove(audio_file["file"])
         await msg.delete()
 
     except Exception as e:
-        await msg.edit_text(f"Ошибка:\n{e}")
+        #await msg.edit_text(f"Ошибка:\n{e}")
         print(e)
-    
